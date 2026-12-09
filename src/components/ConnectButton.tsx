@@ -56,7 +56,10 @@ const ProfileMobile = styled(Profile)`
 export function ConnectButton({ size }: { size?: 'small' }) {
   const { address } = useAccount()
   const { data: ensName } = useEnsName({ address, chainId: 1 })
-  const { data: ensAvatar } = useEnsAvatar({ name: ensName, chainId: 1 })
+  const { data: ensAvatar } = useEnsAvatar({
+    name: ensName ?? undefined,
+    chainId: 1,
+  })
   const { openConnectModal } = useConnectModal()
   const { openAccountModal } = useAccountModal()
   const isMounted = useIsMounted()

@@ -8,14 +8,15 @@ import {
 } from '@ensdomains/thorin'
 import { useState } from 'react'
 import { Address, isAddress } from 'viem'
+import { normalize } from 'viem/ens'
 import {
-  useContractRead,
-  useContractWrite,
+  useAccount,
   useEnsAddress,
-  useNetwork,
-  usePrepareContractWrite,
-  useSwitchNetwork,
-  useWaitForTransaction,
+  useReadContract,
+  useSimulateContract,
+  useSwitchChain,
+  useWaitForTransactionReceipt,
+  useWriteContract,
 } from 'wagmi'
 import { optimism } from 'wagmi/chains'
 
@@ -42,18 +43,28 @@ type ApiResponse = {
 
 type Props = { address: Address; fid: bigint }
 
+function safeNormalize(name?: string) {
+  if (!name) return undefined
+  try {
+    return normalize(name)
+  } catch {
+    return undefined
+  }
+}
+
 export function UpdateRecoveryAddress({ address, fid }: Props) {
   const [_recoveryInput, setRecoveryInput] = useState<string>()
   const recoveryInput = useDebounce(_recoveryInput, 500)
-  const { chain } = useNetwork()
-  const { switchNetwork } = useSwitchNetwork()
+  const { chainId } = useAccount()
+  const { switchChain } = useSwitchChain()
   const isMounted = useIsMounted()
 
   // Resolve potential ENS names
+  const ensName = safeNormalize(recoveryInput)
   const { data: ensAddress, isLoading: ensAddressIsLoading } = useEnsAddress({
-    name: recoveryInput,
+    name: ensName,
     chainId: 1,
-    enabled: recoveryInput?.includes('.'),
+    query: { enabled: !!ensName?.includes('.') },
   })
 
   // Set the recovery address (address if provided directly or resolved address from ENS name)
@@ -66,21 +77,26 @@ export function UpdateRecoveryAddress({ address, fid }: Props) {
     : undefined
 
   // Get the current recovery address
-  const { data: currentRecoveryAddress } = useContractRead({
+  const { data: currentRecoveryAddress } = useReadContract({
     ...ID_REGISTRY,
+    chainId: optimism.id,
     functionName: 'recoveryOf',
     args: [fid],
   })
 
-  const prepareTx = usePrepareContractWrite({
+  const prepareTx = useSimulateContract({
     ...ID_REGISTRY,
     chainId: optimism.id,
-    functionName: !!recoveryAddress ? 'changeRecoveryAddress' : undefined,
+    functionName: 'changeRecoveryAddress',
     args: recoveryAddress ? [recoveryAddress] : undefined,
+    query: { enabled: !!recoveryAddress },
   })
 
-  const tx = useContractWrite(prepareTx.config)
-  const receipt = useWaitForTransaction({ hash: tx.data?.hash })
+  const tx = useWriteContract()
+  const receipt = useWaitForTransactionReceipt({
+    chainId: optimism.id,
+    hash: tx.data,
+  })
 
   const farcasterAccount = useFetch<{ username?: string }>(
     `/api/user-by-fid?fid=${fid}`
@@ -121,7 +137,7 @@ export function UpdateRecoveryAddress({ address, fid }: Props) {
           hideLabel
           label="Address or ENS name"
           placeholder="Address or ENS name"
-          disabled={tx.isLoading || !!tx.data}
+          disabled={tx.isPending || !!tx.data}
           suffix={ensAddressIsLoading ? <Spinner /> : null}
           onChange={(e) => setRecoveryInput(e.target.value)}
         />
@@ -146,7 +162,7 @@ export function UpdateRecoveryAddress({ address, fid }: Props) {
           suffix={<OutlinkSVG />}
           loading={receipt.isLoading}
           colorStyle={receipt.isError ? 'redPrimary' : 'purplePrimary'}
-          href={`https://optimistic.etherscan.io/tx/${tx.data.hash}`}
+          href={`https://optimistic.etherscan.io/tx/${tx.data}`}
           target="_blank"
         >
           {receipt.isSuccess
@@ -155,20 +171,22 @@ export function UpdateRecoveryAddress({ address, fid }: Props) {
             ? 'Transaction Failed'
             : 'Pending'}
         </Button>
-      ) : chain?.unsupported ? (
+      ) : chainId !== optimism.id ? (
         <Button
           colorStyle="purplePrimary"
-          onClick={() => switchNetwork?.(optimism.id)}
+          onClick={() => switchChain({ chainId: optimism.id })}
         >
           Switch to OP Mainnet
         </Button>
       ) : (
         <Button
           colorStyle="purplePrimary"
-          onClick={() => tx.write?.()}
-          disabled={!recoveryAddress || !tx.write || tx.isLoading}
+          onClick={() =>
+            prepareTx.data && tx.writeContract(prepareTx.data.request)
+          }
+          disabled={!recoveryAddress || !prepareTx.data || tx.isPending}
         >
-          {tx.isLoading
+          {tx.isPending
             ? 'Confirm in Wallet'
             : prepareTx.isError
             ? 'Error Preparing Transaction'
