@@ -2,7 +2,7 @@ import { Heading, Helper, Spinner, Typography, mq } from '@ensdomains/thorin'
 import Head from 'next/head'
 import { useState } from 'react'
 import styled, { css } from 'styled-components'
-import { useAccount, useContractRead, useDisconnect } from 'wagmi'
+import { useAccount, useDisconnect, useReadContract } from 'wagmi'
 import { optimism } from 'wagmi/chains'
 
 import { ConnectButton } from '../components/ConnectButton'
@@ -50,11 +50,12 @@ export default function Home() {
   const { disconnect } = useDisconnect()
   const [tool, setTool] = useState<'recovery' | 'transfer'>('recovery')
 
-  const idOf = useContractRead({
+  const idOf = useReadContract({
     ...ID_REGISTRY,
     chainId: optimism.id,
-    functionName: isConnected ? 'idOf' : undefined,
+    functionName: 'idOf',
     args: address ? [address] : undefined,
+    query: { enabled: isConnected && !!address },
   })
 
   return (

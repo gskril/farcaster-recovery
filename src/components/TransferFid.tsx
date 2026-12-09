@@ -9,12 +9,12 @@ import {
 import { useState } from 'react'
 import { Address } from 'viem'
 import {
-  useContractRead,
-  useContractWrite,
-  useNetwork,
-  usePrepareContractWrite,
-  useSwitchNetwork,
-  useWaitForTransaction,
+  useAccount,
+  useReadContract,
+  useSimulateContract,
+  useSwitchChain,
+  useWaitForTransactionReceipt,
+  useWriteContract,
 } from 'wagmi'
 import { optimism } from 'wagmi/chains'
 
@@ -26,27 +26,29 @@ import { Card, CardDescription } from './atoms'
 type Props = { address: Address; fid: bigint }
 
 export function TransferFid({ address, fid }: Props) {
-  const { chain } = useNetwork()
-  const { switchNetwork } = useSwitchNetwork()
+  const { chainId } = useAccount()
+  const { switchChain } = useSwitchChain()
   const [_fidToTransfer, setFidToTransfer] = useState(fid)
   const fidToTransfer = useDebounce(_fidToTransfer, 500)
 
   const transferData = usePrepareTransfer({ fid: fidToTransfer })
   const { mnemonic, newCustodyAddress } = transferData.data || {}
 
-  const { data: ownerOfFid } = useContractRead({
+  const { data: ownerOfFid } = useReadContract({
     ...ID_REGISTRY,
+    chainId: optimism.id,
     functionName: 'custodyOf',
     args: [fidToTransfer],
   })
 
-  const { data: recovererOfFid } = useContractRead({
+  const { data: recovererOfFid } = useReadContract({
     ...ID_REGISTRY,
+    chainId: optimism.id,
     functionName: 'recoveryOf',
     args: [fidToTransfer],
   })
 
-  const prepareTx = usePrepareContractWrite({
+  const prepareTx = useSimulateContract({
     ...ID_REGISTRY,
     chainId: optimism.id,
     functionName: fidToTransfer === fid ? 'transfer' : 'recover',
@@ -65,10 +67,14 @@ export function TransferFid({ address, fid }: Props) {
             transferData.data.signature,
           ]
       : undefined,
+    query: { enabled: !!transferData.data },
   })
 
-  const tx = useContractWrite(prepareTx.config)
-  const receipt = useWaitForTransaction({ hash: tx.data?.hash })
+  const tx = useWriteContract()
+  const receipt = useWaitForTransactionReceipt({
+    chainId: optimism.id,
+    hash: tx.data,
+  })
   const canRecover = ownerOfFid === address || recovererOfFid === address
 
   return (
@@ -115,7 +121,7 @@ export function TransferFid({ address, fid }: Props) {
           suffix={<OutlinkSVG />}
           loading={receipt.isLoading}
           colorStyle={receipt.isError ? 'redPrimary' : 'purplePrimary'}
-          href={`https://optimistic.etherscan.io/tx/${tx.data.hash}`}
+          href={`https://optimistic.etherscan.io/tx/${tx.data}`}
           target="_blank"
         >
           {receipt.isSuccess
@@ -124,10 +130,10 @@ export function TransferFid({ address, fid }: Props) {
             ? 'Transaction Failed'
             : 'Pending'}
         </Button>
-      ) : chain?.unsupported ? (
+      ) : chainId !== optimism.id ? (
         <Button
           colorStyle="purplePrimary"
-          onClick={() => switchNetwork?.(optimism.id)}
+          onClick={() => switchChain({ chainId: optimism.id })}
         >
           Switch to OP Mainnet
         </Button>
@@ -136,16 +142,18 @@ export function TransferFid({ address, fid }: Props) {
       ) : (
         <Button
           colorStyle="purplePrimary"
-          onClick={() => tx.write?.()}
+          onClick={() =>
+            prepareTx.data && tx.writeContract(prepareTx.data.request)
+          }
           disabled={
             !newCustodyAddress ||
-            !tx.write ||
-            tx.isLoading ||
+            !prepareTx.data ||
+            tx.isPending ||
             !ownerOfFid ||
             !prepareTx.data
           }
         >
-          {tx.isLoading
+          {tx.isPending
             ? 'Confirm in Wallet'
             : prepareTx.isError
             ? 'Error Preparing Transaction'
