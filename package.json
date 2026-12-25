@@ -40,7 +40,6 @@
   "resolutions": {
     "@walletconnect/ethereum-provider": "^2.26.1",
     "next/postcss": "^8.5.34",
-    "rimraf": "^6.1.4",
     "uuid": "^11.1.1",
     "zod": "^4.6.7"
   }
